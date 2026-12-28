@@ -45,15 +45,16 @@ class Sante(private val contexte: Context) {
                 metadata = meta("seance"),
                 exerciseType = ExerciseSessionRecord.EXERCISE_TYPE_ROWING_MACHINE,
                 title = s.getString("titre"),
-                notes = "${s.getInt("coups")} coups, ${s.getInt("cadence")} coups/min en moyenne",
+                // Sans rameur connecté, il n'y a ni coups, ni distance, ni calories.
+                notes = if (s.optInt("coups") > 0) "${s.optInt("coups")} coups, ${s.optInt("cadence")} coups/min en moyenne" else null,
             )
         )
-        val metres = s.getDouble("metres")
+        val metres = s.optDouble("metres", 0.0)
         if (metres > 0) donnees += DistanceRecord(
             startTime = debut, startZoneOffset = zoneDebut, endTime = fin, endZoneOffset = zoneFin,
             distance = Length.meters(metres), metadata = meta("distance"),
         )
-        val kcal = s.getDouble("kcal")
+        val kcal = s.optDouble("kcal", 0.0)
         if (kcal > 0) donnees += TotalCaloriesBurnedRecord(
             startTime = debut, startZoneOffset = zoneDebut, endTime = fin, endZoneOffset = zoneFin,
             energy = Energy.kilocalories(kcal), metadata = meta("calories"),
@@ -65,7 +66,7 @@ class Sante(private val contexte: Context) {
     suspend fun supprimer(s: JSONObject) {
         val id = s.getString("id")
         client().deleteRecords(ExerciseSessionRecord::class, emptyList(), listOf("$id-seance"))
-        if (s.getDouble("metres") > 0) client().deleteRecords(DistanceRecord::class, emptyList(), listOf("$id-distance"))
-        if (s.getDouble("kcal") > 0) client().deleteRecords(TotalCaloriesBurnedRecord::class, emptyList(), listOf("$id-calories"))
+        if (s.optDouble("metres", 0.0) > 0) client().deleteRecords(DistanceRecord::class, emptyList(), listOf("$id-distance"))
+        if (s.optDouble("kcal", 0.0) > 0) client().deleteRecords(TotalCaloriesBurnedRecord::class, emptyList(), listOf("$id-calories"))
     }
 }

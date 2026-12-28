@@ -29,7 +29,13 @@ li:last-child{border:0}
 li span:last-child{color:var(--doux);text-align:right}
 #seance{display:flex;flex-direction:column;justify-content:space-between;gap:8px;min-height:calc(100dvh - 32px);text-align:center}
 #consigne{font-size:20px;min-height:28px;margin:0}
-#decompte{font-size:clamp(88px,30vw,210px);line-height:.95;font-weight:800;font-variant-numeric:tabular-nums}
+#temps{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#centre{grid-column:1/-1;min-width:0}
+#decompte{line-height:.95;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+#decompte span{display:inline-block}
+.duree{background:var(--papier);border-radius:14px;padding:6px 4px;color:var(--doux);font-size:16px;line-height:1.25;overflow:hidden}
+.duree b{display:block;color:var(--encre);font-size:clamp(34px,11vw,64px);line-height:1.05;font-variant-numeric:tabular-nums}
+#seance.libre .duree{display:none}
 #cible{font-size:clamp(26px,7vw,44px);font-weight:800}
 #cible small{font-size:.65em}
 #guide{font-size:clamp(20px,5vw,30px);font-weight:700;padding:10px 14px;border-radius:14px;background:var(--papier)}
@@ -43,11 +49,13 @@ li span:last-child{color:var(--doux);text-align:right}
   main{max-width:none;padding-top:8px;padding-bottom:8px}
   #seance{gap:2px;min-height:calc(100dvh - 16px)}
   #consigne{font-size:17px;min-height:0}
-  #decompte{font-size:28vh}
+  #temps{grid-template-columns:1fr auto 1fr;align-items:center}
+  #centre{grid-column:2;grid-row:1}
+  .duree b{font-size:13vh}
+  #seance.libre #centre{grid-column:1/-1}
   #cible{font-size:7vh;line-height:1.1}
   #guide{font-size:18px;padding:3px 14px}
   #mesures b{display:inline;font-size:22px;margin-right:4px}
-  #avance{display:none}
   #ensuite{font-size:16px}
   #seance .rang{flex-wrap:nowrap}
   #seance button{min-height:46px;flex:1 1 0;padding:0 8px;font-size:16px}
@@ -68,7 +76,7 @@ button.danger{background:#b3261e;border-color:#b3261e;color:#fff}
 <main>
 <section id="accueil">
   <h1>Rameur</h1>
-  <p class="info" id="etat" role="status">Rame un peu pour réveiller la console.</p>
+  <p class="info" id="etat" role="status"></p>
   <div class="carte" id="maj" hidden>
     <strong id="titreMaj"></strong>
     <p class="info" id="etatMaj" role="status">Tes séances et tes réglages sont conservés.</p>
@@ -92,6 +100,11 @@ button.danger{background:#b3261e;border-color:#b3261e;color:#fff}
 <section id="reglages" hidden>
   <h1>Réglages</h1>
   <div class="carte">
+    <strong>Rameur connecté</strong>
+    <p class="info" id="etatRameur" role="status"></p>
+    <div class="rang"><button id="avecRameur"></button></div>
+  </div>
+  <div class="carte">
     <label for="code">Code de liaison du Google Sheet</label>
     <input id="code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/…#…">
     <p class="info" id="etatCode" role="status"></p>
@@ -107,9 +120,13 @@ button.danger{background:#b3261e;border-color:#b3261e;color:#fff}
 
 <section id="seance" hidden>
   <p id="consigne"></p>
-  <div>
-    <div id="decompte">0:00</div>
-    <div id="cible"></div>
+  <div id="temps">
+    <div id="centre">
+      <div id="decompte"><span>0:00</span></div>
+      <div id="cible"></div>
+    </div>
+    <div class="duree">Fait<b id="fait">0:00</b></div>
+    <div class="duree">Reste<b id="reste">0:00</b></div>
   </div>
   <div id="guide" role="status">Donne un coup de rame pour lancer le décompte</div>
   <div id="mesures">
@@ -118,7 +135,6 @@ button.danger{background:#b3261e;border-color:#b3261e;color:#fff}
     <div><b id="metres">0</b><span>mètres</span></div>
     <div><b id="kcal">0</b><span>kcal</span></div>
   </div>
-  <p class="info" id="avance"></p>
   <p id="ensuite"></p>
   <div class="rang">
     <button class="fort" id="pause">Pause</button>
@@ -230,6 +246,11 @@ function resumer(s) {
       cible: p.cadence_max && pts.length ? Math.round(100 * dans / pts.length) : null,
       coups: pts.length ? pts.at(-1)[1] - avant : 0 };
   });
+  if (s.sansRameur) { // cases vides plutôt que des zéros trompeurs
+    for (const k of ["coups", "metres", "kcal", "cadence"]) total[k] = "";
+    for (const p of phases) { p.coups = ""; p.moyenne = p.cible = null; }
+    visees = 0;
+  }
   return { id: s.id, titre: s.titre, ligne: s.ligne ?? null, debut: s.debut, fin: s.fin, ...total, cible: visees ? Math.round(100 * bonnes / visees) : null, phases };
 }
 async function envoyer(s) {
@@ -251,6 +272,13 @@ const ESSAI = { titre: "Essai de 3 minutes", phases: [
   { nom: "Bloc central", duree_s: 60, cadence_min: 22, cadence_max: 24, consigne: "Pousse avec les jambes." },
   { nom: "Retour au calme", duree_s: 60, cadence_min: 16, cadence_max: 18, consigne: "Relâche les épaules." }] };
 let choisie = LIBRE;
+let sansRameur = lire("sansRameur", false);
+const conseil = () => sansRameur ? "Appuie sur Démarrer : le décompte se lance tout de suite." : "Rame un peu pour réveiller la console.";
+function afficherRameur() {
+  $("etatRameur").textContent = sansRameur ? "Non. L'appli guide la séance sans chercher de rameur : durée enregistrée, mais ni coups, ni distance, ni calories."
+    : "Oui. L'appli cherche le Skandika en Bluetooth au démarrage.";
+  $("avecRameur").textContent = sansRameur ? "Utiliser le Skandika" : "Ramer sans connexion";
+}
 const ligne = (a, b) => {
   const li = document.createElement("li"), x = document.createElement("span"), y = document.createElement("span");
   x.textContent = a; y.textContent = b; li.append(x, y); return li;
@@ -273,7 +301,7 @@ function lister() {
   $("historique").replaceChildren(...(seances.length ? [...seances].reverse().slice(0, 15).map(s => {
     const p = s.points.at(-1) || [0, 0, 0];
     const quand = new Date(s.debut).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
-    const li = ligne(quand, `${chrono(p[0])} · ${p[1]} coups${s.dansFeuille ? "" : " · pas encore envoyée"}`);
+    const li = ligne(quand, `${chrono(p[0])} · ${s.sansRameur ? "sans rameur" : p[1] + " coups"}${s.dansFeuille ? "" : " · pas encore envoyée"}`);
     li.append(boutonSupprimer(s, quand));
     return li;
   }) : [ligne("Aucune séance pour l'instant.", "")]));
@@ -321,7 +349,7 @@ async function chercher() {
     choisir(p.phases.length ? p : LIBRE);
     $("etat").textContent = p.message ? p.message : !p.phases.length ? "Aucune séance à faire dans Programme : demande-en une à Muse."
       : p.ignorees.length ? `Attention : ${p.ignorees.length > 1 ? "lignes illisibles" : "ligne illisible"} dans Programme (${p.ignorees.join(", ")}).`
-      : "Séance préparée par Muse. Rame un peu pour réveiller la console.";
+      : "Séance préparée par Muse. " + conseil();
     return true;
   } catch (e) {
     $("etat").textContent = e.message === "sans-lien" ? "Pas encore relié au Google Sheet : voir l'onglet Réglages."
@@ -412,14 +440,30 @@ function changerPhase(quand) {
   sonnerPhase();
   if (phase >= s.phases.length) arret = true;
 }
+/** Écrit le grand chrono à la taille qui tient dans l'écran, même au-delà de 10:00 ou avec les gros caractères d'Android. */
+let gabarit = "";
+function ecrireChrono(texte) {
+  const boite = $("decompte"), t = boite.firstElementChild;
+  if (t.textContent !== String(texte)) t.textContent = texte;
+  const couche = innerWidth > innerHeight && innerHeight <= 520, cle = [String(texte).length, texte === "Prêt", innerWidth, innerHeight].join();
+  if (cle === gabarit) return;
+  const visee = couche ? innerHeight * 0.28 : Math.min(innerWidth * 0.34, innerHeight * 0.24, 230);
+  const place = couche ? innerWidth * 0.5 : boite.clientWidth;
+  boite.style.fontSize = visee + "px";
+  const m = t.getBoundingClientRect();
+  boite.style.fontSize = visee * Math.min(1, place * 0.98 / m.width, visee / m.height) + "px";
+  gabarit = cle;
+}
 function dessiner() {
   const p = phaseEnCours(), guidee = s.phases.length > 0;
   $("consigne").textContent = p ? [p.nom, p.consigne].filter(Boolean).join(" · ") : s.titre;
-  $("decompte").textContent = !s.lancee && attente !== null ? (attente > 3 ? "Prêt" : Math.max(1, Math.ceil(attente))) : p ? chrono(Math.ceil(p.duree_s - (ecoule - debutPhase))) : chrono(Math.floor(ecoule));
+  ecrireChrono(!s.lancee && attente !== null ? (attente > 3 ? "Prêt" : Math.max(1, Math.ceil(attente))) : p ? chrono(Math.ceil(p.duree_s - (ecoule - debutPhase))) : chrono(Math.floor(ecoule)));
   $("cible").textContent = p ? (p.cadence_max ? fourchette(p) + " coups / min" : "Repos") : "";
-  const total = s.phases.reduce((a, x) => a + x.duree_s, 0);
   const resteTotal = p ? p.duree_s - (ecoule - debutPhase) + s.phases.slice(phase + 1).reduce((a, x) => a + x.duree_s, 0) : 0;
-  $("avance").textContent = guidee ? `Fait ${chrono(Math.floor(ecoule))} · reste ${chrono(Math.ceil(resteTotal))} sur ${chrono(total)}` : "";
+  $("fait").textContent = chrono(Math.floor(ecoule));
+  $("reste").textContent = chrono(Math.ceil(resteTotal));
+  $("seance").classList.toggle("libre", !guidee);
+  $("mesures").hidden = s.sansRameur;
   const apres = s.phases[phase + 1];
   $("ensuite").textContent = apres ? `Ensuite : ${apres.nom}, ${chrono(apres.duree_s)}${apres.cadence_max ? " à " + fourchette(apres) + " coups/min" : " de repos"}` : "";
   for (const k of ["cadence", "coups", "metres"]) $(k).textContent = s.t[k];
@@ -434,7 +478,10 @@ function dessiner() {
   else if (ecoule < 4 && !c) [texte, classe] = ["C'est parti !", "ok"];
   else if (!p) texte = "Séance libre";
   else if (!p.cadence_max) texte = "Récupère";
+  else if (s.sansRameur) texte = bips ? "Suis les bips" : "Tiens la cadence";
   else if (!c) [texte, classe] = ["Reprends les coups de rame", "hors"];
+  // La console mesure la cadence avec du retard : la comparer aux bips donnerait des consignes contradictoires.
+  else if (bips) texte = "Suis les bips";
   else if (c < p.cadence_min) [texte, classe] = ["Accélère un peu", "hors"];
   else if (c > p.cadence_max) [texte, classe] = ["Ralentis un peu", "hors"];
   else [texte, classe] = ["Dans la cible", "ok"];
@@ -452,14 +499,15 @@ function metronome() {
 }
 function demarrer() {
   $("go").disabled = true;
-  $("etat").textContent = "Je cherche le rameur… Rame quelques coups.";
   audio ??= new AudioContext(); audio.resume();
+  if (sansRameur) { lancer(); return; }
+  $("etat").textContent = "Je cherche le rameur… Rame quelques coups.";
   Natif.connecter();
 }
 async function lancer() {
   s = { id: crypto.randomUUID(), debut: new Date().toISOString(), fin: null, titre: choisie.titre, ligne: choisie.ligne ?? null, phases: structuredClone(choisie.phases),
-    points: [], dansFeuille: false, dansSante: false, t: { coups: 0, metres: 0, kcal: 0, cadence: 0 }, lancee: false, coupee: false };
-  arret = pause = false; phase = debutPhase = ecoule = prochainBip = 0; dernierSon = -1; precedent = null; recentes = []; attente = null;
+    points: [], dansFeuille: false, dansSante: false, t: { coups: 0, metres: 0, kcal: 0, cadence: 0 }, lancee: false, coupee: false, sansRameur };
+  arret = pause = false; phase = debutPhase = ecoule = prochainBip = 0; dernierSon = -1; precedent = null; recentes = []; attente = sansRameur ? 10 : null;
   Natif.ecranAllume(true);
   montrer("seance"); dessiner();
   let avant = performance.now();
@@ -469,21 +517,21 @@ async function lancer() {
     avancer((t - avant) / 1000 * VITESSE); avant = t;
     metronome(); dessiner();
   }
-  Natif.deconnecter();
+  if (!s.sansRameur) Natif.deconnecter();
   Natif.ecranAllume(false);
   $("go").disabled = false;
   await conclure();
 }
 async function conclure() {
   const f = s; s = null;
-  if (!f.points.length) { montrer("accueil"); $("etat").textContent = "Aucun coup de rame : rien n'a été enregistré."; return; }
+  if (!f.points.length) { montrer("accueil"); $("etat").textContent = "Séance arrêtée avant le départ : rien n'a été enregistré."; return; }
   f.fin = new Date().toISOString();
   const garde = garder(f), r = resumer(f);
-  $("totaux").replaceChildren(ligne("Durée", chrono(r.duree)), ligne("Coups", r.coups), ligne("Distance", r.metres + " m"),
-    ligne("Calories", r.kcal.toLocaleString("fr-FR") + " kcal"), ligne("Cadence moyenne", r.cadence + " coups/min"));
+  $("totaux").replaceChildren(ligne("Durée", chrono(r.duree)), ...f.sansRameur ? [] : [ligne("Coups", r.coups), ligne("Distance", r.metres + " m"),
+    ligne("Calories", r.kcal.toLocaleString("fr-FR") + " kcal"), ligne("Cadence moyenne", r.cadence + " coups/min")]);
   $("titrePhases").hidden = $("cartePhases").hidden = !r.phases.length;
   $("parPhase").replaceChildren(...r.phases.map(p => ligne(p.nom, !p.duree ? "pas faite"
-    : !p.cadence_max ? "repos" : `${p.moyenne ?? 0} coups/min · ${p.cible} % dans la cible`)));
+    : f.sansRameur ? chrono(p.duree) : !p.cadence_max ? "repos" : `${p.moyenne ?? 0} coups/min · ${p.cible} % dans la cible`)));
   montrer("bilan");
   $("envoi").textContent = "Envoi vers le Google Sheet…";
   const erreur = await envoyer(f);
@@ -503,6 +551,7 @@ function retourArriere() {
 
 $("ongletAccueil").onclick = () => montrer("accueil");
 $("ongletReglages").onclick = () => montrer("reglages");
+$("avecRameur").onclick = () => { sansRameur = !sansRameur; ecrire("sansRameur", sansRameur); afficherRameur(); chercher(); };
 $("go").onclick = demarrer;
 $("relire").onclick = chercher;
 $("libre").onclick = () => choisir(LIBRE);
@@ -528,7 +577,7 @@ $("relier").onclick = async () => {
 // Une séance interrompue (appli fermée, téléphone éteint) est conservée telle quelle.
 for (const x of seances) if (!x.fin) x.fin = new Date(Date.parse(x.debut) + 1000 * (x.points.at(-1)?.[0] ?? 1)).toISOString();
 $("etatCode").textContent = lire("liaison", "") ? "Déjà relié. Colle un nouveau code pour changer." : "Pas encore relié.";
-afficherSon(); choisir(LIBRE); lister();
+afficherSon(); afficherRameur(); choisir(LIBRE); lister();
 $("version").textContent = "Version " + Natif.version();
 Natif.etatSante();
 chercherMaj();
