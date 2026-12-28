@@ -91,7 +91,7 @@ button.danger{background:#b3261e;border-color:#b3261e;color:#fff}
   <div class="rang">
     <button id="relire">Relire la séance de Muse</button>
     <button id="libre">Séance libre</button>
-    <button id="essai">Essai de 3 minutes</button>
+    <button id="sans">Ramer sans connexion</button>
   </div>
   <h2>Séances faites</h2>
   <div class="carte"><ul id="historique"></ul><p class="info" id="etatHistorique" role="status"></p></div>
@@ -99,11 +99,6 @@ button.danger{background:#b3261e;border-color:#b3261e;color:#fff}
 
 <section id="reglages" hidden>
   <h1>Réglages</h1>
-  <div class="carte">
-    <strong>Rameur connecté</strong>
-    <p class="info" id="etatRameur" role="status"></p>
-    <div class="rang"><button id="avecRameur"></button></div>
-  </div>
   <div class="carte">
     <label for="code">Code de liaison du Google Sheet</label>
     <input id="code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/…#…">
@@ -267,18 +262,7 @@ const rattraper = () => rattrapage ??= (async () => {
 
 /* ---------- Accueil ---------- */
 const LIBRE = { titre: "Séance libre", phases: [] };
-const ESSAI = { titre: "Essai de 3 minutes", phases: [
-  { nom: "Échauffement", duree_s: 60, cadence_min: 18, cadence_max: 20, consigne: "Facile, respiration calme." },
-  { nom: "Bloc central", duree_s: 60, cadence_min: 22, cadence_max: 24, consigne: "Pousse avec les jambes." },
-  { nom: "Retour au calme", duree_s: 60, cadence_min: 16, cadence_max: 18, consigne: "Relâche les épaules." }] };
 let choisie = LIBRE;
-let sansRameur = lire("sansRameur", false);
-const conseil = () => sansRameur ? "Appuie sur Démarrer : le décompte se lance tout de suite." : "Rame un peu pour réveiller la console.";
-function afficherRameur() {
-  $("etatRameur").textContent = sansRameur ? "Non. L'appli guide la séance sans chercher de rameur : durée enregistrée, mais ni coups, ni distance, ni calories."
-    : "Oui. L'appli cherche le Skandika en Bluetooth au démarrage.";
-  $("avecRameur").textContent = sansRameur ? "Utiliser le Skandika" : "Ramer sans connexion";
-}
 const ligne = (a, b) => {
   const li = document.createElement("li"), x = document.createElement("span"), y = document.createElement("span");
   x.textContent = a; y.textContent = b; li.append(x, y); return li;
@@ -349,7 +333,7 @@ async function chercher() {
     choisir(p.phases.length ? p : LIBRE);
     $("etat").textContent = p.message ? p.message : !p.phases.length ? "Aucune séance à faire dans Programme : demande-en une à Muse."
       : p.ignorees.length ? `Attention : ${p.ignorees.length > 1 ? "lignes illisibles" : "ligne illisible"} dans Programme (${p.ignorees.join(", ")}).`
-      : "Séance préparée par Muse. " + conseil();
+      : "Séance préparée par Muse. Rame un peu pour réveiller la console.";
     return true;
   } catch (e) {
     $("etat").textContent = e.message === "sans-lien" ? "Pas encore relié au Google Sheet : voir l'onglet Réglages."
@@ -362,6 +346,7 @@ async function chercher() {
 
 /* ---------- Rameur : évènements envoyés par Android ---------- */
 function rameur(nom, d) {
+  if (s?.sansRameur) return;
   if (nom === "mesure") { if (s && !arret) { s.coupee = false; mesurer(d); } }
   else if (nom === "connecte") { precedent = null; if (s && !arret) s.coupee = false; else lancer(); }
   else if (nom === "coupe") { if (s) { s.coupee = true; s.t.cadence = 0; recentes = []; } }
@@ -500,11 +485,17 @@ function metronome() {
 function demarrer() {
   $("go").disabled = true;
   audio ??= new AudioContext(); audio.resume();
-  if (sansRameur) { lancer(); return; }
   $("etat").textContent = "Je cherche le rameur… Rame quelques coups.";
   Natif.connecter();
 }
-async function lancer() {
+/** Guide la séance choisie sur n'importe quel rameur : ni Bluetooth, ni mesures. */
+function ramerSansConnexion() {
+  $("go").disabled = $("sans").disabled = true;
+  Natif.deconnecter(); // au cas où une recherche est en cours
+  audio ??= new AudioContext(); audio.resume();
+  lancer(true);
+}
+async function lancer(sansRameur = false) {
   s = { id: crypto.randomUUID(), debut: new Date().toISOString(), fin: null, titre: choisie.titre, ligne: choisie.ligne ?? null, phases: structuredClone(choisie.phases),
     points: [], dansFeuille: false, dansSante: false, t: { coups: 0, metres: 0, kcal: 0, cadence: 0 }, lancee: false, coupee: false, sansRameur };
   arret = pause = false; phase = debutPhase = ecoule = prochainBip = 0; dernierSon = -1; precedent = null; recentes = []; attente = sansRameur ? 10 : null;
@@ -519,7 +510,7 @@ async function lancer() {
   }
   if (!s.sansRameur) Natif.deconnecter();
   Natif.ecranAllume(false);
-  $("go").disabled = false;
+  $("go").disabled = $("sans").disabled = false;
   await conclure();
 }
 async function conclure() {
@@ -551,11 +542,10 @@ function retourArriere() {
 
 $("ongletAccueil").onclick = () => montrer("accueil");
 $("ongletReglages").onclick = () => montrer("reglages");
-$("avecRameur").onclick = () => { sansRameur = !sansRameur; ecrire("sansRameur", sansRameur); afficherRameur(); chercher(); };
 $("go").onclick = demarrer;
 $("relire").onclick = chercher;
 $("libre").onclick = () => choisir(LIBRE);
-$("essai").onclick = () => choisir(ESSAI);
+$("sans").onclick = ramerSansConnexion;
 $("pause").onclick = () => { pause = !pause; };
 $("suivante").onclick = () => { if (s.lancee) changerPhase(ecoule); };
 $("fin").onclick = () => { arret = true; };
@@ -577,7 +567,7 @@ $("relier").onclick = async () => {
 // Une séance interrompue (appli fermée, téléphone éteint) est conservée telle quelle.
 for (const x of seances) if (!x.fin) x.fin = new Date(Date.parse(x.debut) + 1000 * (x.points.at(-1)?.[0] ?? 1)).toISOString();
 $("etatCode").textContent = lire("liaison", "") ? "Déjà relié. Colle un nouveau code pour changer." : "Pas encore relié.";
-afficherSon(); afficherRameur(); choisir(LIBRE); lister();
+afficherSon(); choisir(LIBRE); lister();
 $("version").textContent = "Version " + Natif.version();
 Natif.etatSante();
 chercherMaj();
